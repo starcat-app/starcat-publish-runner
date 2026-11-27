@@ -1,0 +1,44 @@
+name: Fallback rehearsal
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    if: github.repository == 'starcat-app/starcat-publish-runner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: fallback-rehearsal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify restricted environment and local publishing round trip
+        env:
+          FALLBACK_CANARY: ${{ secrets.FALLBACK_CANARY }}
+        run: python3 rehearsal.py
+  cdn:
+    if: github.repository == 'starcat-app/starcat-publish-runner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify a public image through normal HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_hash=ad5c81ed96334ea0eaa90606f7f0881bf325eb1ffb44052dd34dcb78a64a0089
+          url="https://cdn.dong4j.site/source/image/${image_hash}.webp"
+          p="$(mktemp)"
+          trap 'rm -f "$p"' EXIT
+          for network in default ipv4; do
+            args=()
+            if [[ "$network" == ipv4 ]]; then args=(-4); fi
+            if curl "${args[@]}" --fail --silent --show-error --proto '=https' \
+              --connect-timeout 8 --max-time 20 -o "$p" \
+              --write-out 'http=%{http_code} tls_verify=%{ssl_verify_result} time_connect=%{time_connect} time_appconnect=%{time_appconnect}\n' "$url"; then
+              printf '%s  %s\n' "$image_hash" "$p" | sha256sum --check
+              echo "Hosted runner verified the public CDN object over HTTPS ($network)."
+              exit 0
+            fi
+          done
+          echo "::error::Hosted runner could not download the CDN object over verified HTTPS."
+          exit 1
