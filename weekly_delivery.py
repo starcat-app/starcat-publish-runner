@@ -40,8 +40,13 @@ def normalize(raw, issue):
 
 
 def check_github(ids):
+    token = os.environ.get("GITHUB_PUBLIC_READ", "")
+    require(token, "github-public-check-config")
     for gid, name in ids.items():
-        res = obj(request(GH, f"/repositories/{gid}")[0])
+        try:
+            res = obj(request(GH, f"/repositories/{gid}", token)[0])
+        except HTTP as e:
+            require(False, "github-public-check-http-" + str(e.status))
         require(res["id"] == gid and res["private"] is False and res["full_name"].lower() == name, "repository-identity")
 
 
@@ -91,7 +96,15 @@ def deliver(payload, ids, source_url, reader, admin, call=service, pause=5):
 def run(raw, issue, mode):
     payload, ids, source_url = normalize(raw, issue)
     check_github(ids)
-    if mode == "publish":
+    if mode != "ready":
         reader, admin = (os.environ.get(k, "") for k in ("WEEKLY_READ", "WEEKLY_ADMIN"))
         require(reader and admin and reader != admin, "service-config")
-        deliver(payload, ids, source_url, reader, admin)
+        if mode == "publish":
+            deliver(payload, ids, source_url, reader, admin)
+        else:
+            state = states(ids, source_url, reader, service)
+            require(state == {"covered"}, "reader-mismatch")
+            configs = service("/internal/sources?manual_import=true", admin, svc="weekly")
+            require(any(x["code"] == SOURCE and x["enabled"] is True and x["manual_import_enabled"] is True for x in configs),
+                    "source-policy")
+            print("Production read-only check: current Weekly provenance verified.")

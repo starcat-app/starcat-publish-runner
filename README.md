@@ -43,3 +43,8 @@ only as the `CONTENT_APP_PRIVATE_KEY` environment secret. The scoped installatio
 token is revoked after fetching the exact paths (otherwise it expires). Do not
 substitute a personal account's CLI token. Environment secrets for publishing
 are separate from the read-only readiness environment.
+
+After connecting production credentials, `check-live` verifies the approved
+historical edition's live reader state and the service's admin-read access
+without submitting anything. For a bilingual AI check, supply the known
+completed publish batch ID as `proof_batch`. For Weekly, leave it blank.

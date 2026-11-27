@@ -196,6 +196,22 @@ def poll(call, initial, complete, pending, tries, interval):
     raise Stop("batch-pending")
 
 
+def ai_check_live(payload, reader, admin, batch_id, call=service):
+    """Read-only: verify real service credentials and both visible revisions."""
+    require(re.fullmatch(HEX, batch_id), "batch-id")
+    proof = call("/internal/daily-radar/imports/" + batch_id, admin)
+    require(proof["id"] == batch_id and proof["status"] == "complete" and proof["published"] == 2 and proof["failed"] == 0, "batch-result")
+    for report in payload["reports"]:
+        lang = report["language"]
+        rid = f"{CAT}:{report['edition_date']}:{CAT}"
+        path = "/api/v1/daily-radar/reports/" + u.quote(rid, safe="") + "?" + u.urlencode({"language": lang, "fallback": "false"})
+        info = call(path, reader)
+        revisions = [v["revision"] for v in proof["items"] if v.get("report_id") == rid and v.get("language") == lang]
+        require(len(revisions) == 1 and info.get("revision") == revisions[0] and info.get("source", {}).get("commit") == report["source_commit"]
+                and info.get("markdown") == report["markdown"] and info.get("content_language") == lang, "reader-mismatch")
+    print("Production read-only check: both current translations verified.")
+
+
 def ai_publish(payload, reader, admin, call=service):
     reports = payload["reports"]
     date = reports[0]["edition_date"]
@@ -234,7 +250,7 @@ def main():
     require(os.environ.get("GITHUB_REPOSITORY") == RUNNER and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and os.environ.get("GITHUB_ACTOR") == "dong4j" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dong4j", "trusted-trigger")
-    require(mode in ("ready", "publish"))
+    require(mode in ("ready", "check-live", "publish"))
     print("Checking approved input.", flush=True)
     token = app_token()
     try:
@@ -251,10 +267,13 @@ def main():
     if kind == "ai":
         payload, images = ai_package(files, edition, sha)
         verify_images(images)
-        if mode == "publish":
+        if mode != "ready":
             reader, admin = (os.environ.get(k, "") for k in ("AI_READ", "AI_ADMIN"))
             require(reader and admin and reader != admin, "service-config")
-            ai_publish(payload, reader, admin)
+            if mode == "publish":
+                ai_publish(payload, reader, admin)
+            else:
+                ai_check_live(payload, reader, admin, os.environ.get("PROOF_BATCH", ""))
     else:
         # The Weekly checker uses the same pinned input and no script from the source tree.
         import weekly_delivery
