@@ -42,3 +42,13 @@ jobs:
           done
           echo "::error::Hosted runner could not download the CDN object over verified HTTPS."
           exit 1
+  prepared-contract:
+    if: github.repository == 'starcat-app/starcat-publish-runner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject altered or missing input and verify both delivery contracts
+        run: python3 -B -m unittest -q test_boundary.py
