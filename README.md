@@ -1,50 +1,58 @@
 # Starcat publish runner
 
-This public repository contains GitHub Actions rehearsal code only. It does not
-store editorial content, production credentials, or publishing artifacts.
+GitHub-hosted fallback for delivering **already approved** Starcat Weekly AI
+Highlights and GitHub Weekly imports when Studio is offline. Dispatch is
+manual. This repository holds the execution code; the source repository and its
+editorial files stay private. The workflow does not collect leads, generate
+reports, upload images, or approve content.
 
-The **Fallback rehearsal** workflow is manually dispatched from `main`. It runs
-two independent checks: a protected environment with a disposable marker and a
-local submit/poll/read-back fixture, and standard HTTPS plus SHA-256 validation
-of an already-public CDN object. Neither job can write to a production service.
+## Run the fallback
 
-There is no production publishing path in this repository yet. Before enabling
-one, confirm hosted CDN access, keep the editorial repository private, use a
-repository-scoped read identity, and enforce branch restrictions plus controlled
-release credentials. Never test with production secrets or unreviewed content.
+1. Prepare and approve the complete edition in the private content repository.
+   For AI Highlights, all images must already be uploaded and verified.
+   Obtain the edition date or issue number, the full SHA of the pushed approved
+   commit, and the bundle SHA-256 of that exact commit.
+2. As `dong4j`, go to [Actions → Deliver prepared content](https://github.com/starcat-app/starcat-publish-runner/actions/workflows/prepared-delivery.yml)
+   and select **Run workflow** on `main`. Set the inputs below. Check the
+   `deliver` job itself; a skipped job is not a successful check.
+3. Start in `ready`. If it passes and the exact edition is cleared for
+   production, dispatch again with the **same edition, commit and digest** in
+   `publish` mode. Check the live reader confirmation in the job. When a write
+   may have been accepted but the job timed out, inspect the current reader or
+   batch first; do not guess the outcome or submit different bytes.
 
-## Prepared delivery
+| Input | Value |
+| --- | --- |
+| `kind` | `ai` for Weekly AI Highlights; `weekly` for GitHub Weekly |
+| `edition` | ISO date (`YYYY-MM-DD`) for AI; positive issue number for Weekly |
+| `commit` | Full 40-character approved source commit |
+| `bundle_sha256` | 64-character digest of the exact committed delivery files |
+| `mode` | `ready` checks inputs without writing; `check-live` checks an already-published edition with read-only requests; `publish` can write to production |
+| `proof_batch` | Existing completed batch ID, required only for AI `check-live`; otherwise leave blank |
 
-`Deliver prepared content` accepts a full source commit and a bundle SHA-256
-calculated by the trusted dispatching operator from the already approved files.
-Use `ready` first; it never calls the production write endpoints. `publish`
-uses a separate protected environment for each service. Only the owner can
-dispatch this workflow from `main`. It does not generate or change drafts,
-prepare images, or execute anything from the content repository.
+The bundle hash is SHA-256 of the compact UTF-8 JSON array of per-file SHA-256
+hashes. AI file order: `edition.json`, `approval.json`, `zh-Hans.md`, `en.md` in
+the edition directory. Weekly uses its one prepared import JSON file. This
+outer digest differs from the editorial approval digest in `approval.json`.
+Use the [private operator runbook](https://github.com/starcat-app/starcat-ai-events/blob/dev/docs/studio-fallback.md)
+for the exact Git commands, preflight evidence and troubleshooting.
 
-The bundle hash is the SHA-256 of a compact JSON array of the SHA-256 hashes of
-the exact file bytes, in this order:
+## Access and safety
 
-- AI issue: `edition.json`, `approval.json`, `zh-Hans.md`, `en.md`
-  in its edition directory.
-- Weekly: the one prepared import JSON file for the issue.
+- Only the owner account can dispatch or rerun the delivery job on protected
+  `main`. `ready` uses a dedicated readiness environment. AI and Weekly each
+  have a separate protected production environment.
+- The organization-owned source App is scoped to read-only Contents and
+  Metadata on the private source repository. The hosted runner fetches fixed
+  file paths with a short-lived installation token, tries to revoke it
+  afterward, and never executes source-repository code.
+- Workflow credentials belong only in GitHub Actions environment secrets. Do not put
+  credentials, manuscripts, original leads, or response bodies in Git, logs,
+  run inputs or artifacts. An execution run uses public metadata and uploads
+  no artifacts. See the private runbook for credential names and rotation.
 
-Use the source commit's bytes, not a mutable checkout. The approved SHA and
-bundle hash must come from the same review, not from an untrusted dispatch
-request. GitHub run metadata is public; no titles, descriptions, filenames
-from the source response, private documents, image redirects or API response
-bodies belong in workflow outputs. This workflow uploads no artifacts.
-
-Source access requires an organization-owned GitHub App installed only on the
-content repository, with repository **Contents: read** and automatically
-granted read-only Metadata. Set the App client and installation IDs via
-`CONTENT_APP_CLIENT_ID` and `CONTENT_APP_INSTALLATION_ID`; store its private key
-only as the `CONTENT_APP_PRIVATE_KEY` environment secret. The scoped installation
-token is revoked after fetching the exact paths (otherwise it expires). Do not
-substitute a personal account's CLI token. Environment secrets for publishing
-are separate from the read-only readiness environment.
-
-After connecting production credentials, `check-live` verifies the approved
-historical edition's live reader state and the service's admin-read access
-without submitting anything. For a bilingual AI check, supply the known
-completed publish batch ID as `proof_batch`. For Weekly, leave it blank.
+Both hosted production read-only checks passed on 2026-11-27:
+[AI Highlights](https://github.com/starcat-app/starcat-publish-runner/actions/runs/46001647661)
+and [GitHub Weekly](https://github.com/starcat-app/starcat-publish-runner/actions/runs/46001654136).
+Neither check submitted anything. **Fallback rehearsal** separately uses
+synthetic contracts and an already-public CDN object, with no production write.
